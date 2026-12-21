@@ -2,7 +2,6 @@ package detector
 
 import (
 	"bufio"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"switchbackup/internal/tlsutil"
 )
 
 // Protocol represents a discovered management protocol.
@@ -266,14 +267,10 @@ func probeWeb(host string, port int, scheme string) webProbeInfo {
 	if !probeTCP(host, port, 2500*time.Millisecond) {
 		return info
 	}
-	info.open = true
 
 	tr := &http.Transport{
-		Proxy: nil, // Never route LAN switch probes through a corporate HTTP proxy
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec
-			MinVersion:         tls.VersionTLS10,
-		},
+		Proxy:             nil, // Never route LAN switch probes through a corporate HTTP proxy
+		TLSClientConfig:   tlsutil.LegacyConfig(),
 		DisableKeepAlives: true,
 		DialContext: (&net.Dialer{
 			Timeout: 2500 * time.Millisecond,
@@ -299,9 +296,12 @@ func probeWeb(host string, port int, scheme string) webProbeInfo {
 
 	resp, err := client.Get(targetURL)
 	if err != nil {
+		// If TLS handshake or HTTP request fails (e.g. legacy SSL-only port 443), mark closed
+		// so Detect / DetectWeb automatically falls back to HTTP (port 80).
 		return info
 	}
 	defer resp.Body.Close()
+	info.open = true
 
 	info.status = resp.StatusCode
 	info.server = resp.Header.Get("Server")

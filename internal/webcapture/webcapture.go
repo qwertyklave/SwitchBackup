@@ -3,7 +3,6 @@ package webcapture
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"switchbackup/internal/storage"
+	"switchbackup/internal/tlsutil"
 	"switchbackup/internal/webbackup"
 )
 
@@ -130,11 +130,8 @@ func Start(switchID, scheme, host string, port int, fallbackName, backupDir, aut
 	}
 
 	tr := &http.Transport{
-		Proxy: nil, // Bypass corporate HTTP proxies for direct switch access
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec
-			MinVersion:         tls.VersionTLS10,
-		},
+		Proxy:           nil, // Bypass corporate HTTP proxies for direct switch access
+		TLSClientConfig: tlsutil.LegacyConfig(),
 		DialContext: (&net.Dialer{
 			Timeout: 10 * time.Second,
 		}).DialContext,

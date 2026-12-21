@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -24,6 +23,7 @@ import (
 	"time"
 
 	"switchbackup/internal/storage"
+	"switchbackup/internal/tlsutil"
 )
 
 // ErrNeedsWebCapture is returned when automated HTTP/HTTPS backup cannot download a valid
@@ -43,11 +43,8 @@ type Result struct {
 func newClient() (*http.Client, *http.Transport) {
 	jar, _ := cookiejar.New(nil)
 	tr := &http.Transport{
-		Proxy: nil, // Bypass corporate HTTP proxies for direct switch access
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec
-			MinVersion:         tls.VersionTLS10,
-		},
+		Proxy:           nil, // Bypass corporate HTTP proxies for direct switch access
+		TLSClientConfig: tlsutil.LegacyConfig(),
 		DialContext: (&net.Dialer{
 			Timeout: 6 * time.Second,
 		}).DialContext,

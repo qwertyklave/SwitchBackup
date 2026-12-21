@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -26,6 +25,7 @@ import (
 
 	"switchbackup/internal/detector"
 	"switchbackup/internal/storage"
+	"switchbackup/internal/tlsutil"
 )
 
 // Row represents one switch entry matching the Excel SWITCH INFO inventory table.
@@ -371,11 +371,8 @@ func collectArubaWeb(scheme, host string, port int, username, password string, r
 
 	jar, _ := cookiejar.New(nil)
 	tr := &http.Transport{
-		Proxy: nil,
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec
-			MinVersion:         tls.VersionTLS10,
-		},
+		Proxy:               nil,
+		TLSClientConfig:     tlsutil.LegacyConfig(),
 		DialContext:         (&net.Dialer{Timeout: 6 * time.Second}).DialContext,
 		TLSHandshakeTimeout: 6 * time.Second,
 	}
