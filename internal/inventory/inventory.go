@@ -736,7 +736,16 @@ func collectSSH(host string, port int, username, password, enablePassword, hinte
 		_ = runCmd("screen-length disable", 1500*time.Millisecond)
 
 		var combined strings.Builder
-		// Covers Huawei VRP V5, Huawei VRP V8 / V600R02x (all S/CE models), and HPE Comware 5/7
+		// Covers Huawei VRP V5, Huawei VRP V8 / V600R02x (all S/CE models), HPE Comware 5/7, and HPE V1910/1920
+		if enablePassword != "" {
+			r1 := strings.ToLower(runCmd("_cmdline-mode on", 2*time.Second))
+			if strings.Contains(r1, "continue") || strings.Contains(r1, "[y/n]") {
+				r2 := strings.ToLower(runCmd("y", 2*time.Second))
+				if strings.Contains(r2, "password") {
+					_ = runCmd(enablePassword, 2*time.Second)
+				}
+			}
+		}
 		for _, cmd := range []string{
 			"display esn",
 			"display device esn",
@@ -745,6 +754,7 @@ func collectSSH(host string, port int, username, password, enablePassword, hinte
 			"display elabel brief",
 			"display bridge mac-address",
 			"display version",
+			"summary",
 		} {
 			combined.WriteString(runCmd(cmd, 3500*time.Millisecond))
 			combined.WriteString("\n")
@@ -828,7 +838,7 @@ var (
 		regexp.MustCompile(`(?im)^\s*Product\s+Name\s*[:=]\s*(.+)$`),
 		regexp.MustCompile(`(?im)^\s*DEVICE_NAME\s*[:=]\s*(.+)$`),
 		regexp.MustCompile(`(?im)^\s*Model\s+number\s*[:=]\s*(.+)$`),
-		regexp.MustCompile(`(?im)^\s*(?:HPE?|Aruba)\s+((?:OfficeConnect|Instant On|2530|2540|2620|2920|2930|3810|5130|5140|5400|5510|5520|5700|5900|6000|6001|6100|6200|6300|6400|8325|8360)[^\r\n]{1,80})`),
+		regexp.MustCompile(`(?im)^\s*(?:HPE?|Aruba)\s+((?:OfficeConnect|Instant On|V?1910|1920|1950|2530|2540|2620|2920|2930|3810|5130|5140|5400|5510|5520|5700|5900|6000|6001|6100|6200|6300|6400|8325|8360)[^\r\n]{1,80})`),
 		regexp.MustCompile(`(?im)^\s*cisco\s+(WS-C\S+|C\d{4}\S*|CBS\S+|SG\S+)`),
 	}
 )

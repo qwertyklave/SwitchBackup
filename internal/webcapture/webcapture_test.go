@@ -15,11 +15,17 @@ import (
 )
 
 func TestWebCaptureInterceptsAndSaves(t *testing.T) {
-	mockCfg := "! switch running config\nhostname SW-ACCESS-01\nvlan 10\n name USERS\ninterface 1/1\n description UPLINK-CORE\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30\n!\nend\n"
+	mockCfg := "! switch running config\nhostname SW-ACCESS-01\nvlan 10\n name USERS\nvlan 20\n name SERVERS\nvlan 30\n name VOICE\ninterface 1/1\n description UPLINK-CORE\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30\ninterface 1/2\n description ACCESS-PORT-02\n switchport mode access\n switchport access vlan 10\ninterface 1/3\n description ACCESS-PORT-03\n switchport mode access\n switchport access vlan 20\ninterface 1/4\n description ACCESS-PORT-04\n switchport mode access\n switchport access vlan 30\n!\nend\n"
 	arubaXML := `<?xml version='1.0' encoding='UTF-8'?><ResponseData><ActionStatus><version>1.0</version><requestURL>/cs1234abcd/hpe/config/system.xml</requestURL><statusCode>0</statusCode><deviceStatusCode>0</deviceStatusCode><statusString>OK</statusString></ActionStatus></ResponseData>`
+	tinyOctetAsset := strings.Repeat("A", 157)
 
 	mockSwitch := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/htdocs/assets/font.woff":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(tinyOctetAsset))
+			return
 		case "/cs1234abcd/hpe/config/system.xml":
 			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
@@ -74,6 +80,19 @@ func TestWebCaptureInterceptsAndSaves(t *testing.T) {
 	}
 	if sc := resp.Header.Get("Set-Cookie"); strings.Contains(strings.ToLower(sc), "secure") {
 		t.Fatalf("Secure attribute should be stripped from Set-Cookie, got %q", sc)
+	}
+
+	// Tiny application/octet-stream UI asset (e.g. HPE 1920S 157-byte asset) must NOT be intercepted
+	respAsset, err := http.Get(sess.LocalURL + "/htdocs/assets/font.woff")
+	if err != nil {
+		t.Fatalf("GET font.woff failed: %v", err)
+	}
+	_, _ = io.ReadAll(respAsset.Body)
+	respAsset.Body.Close()
+	select {
+	case info := <-capturedCh:
+		t.Fatalf("Static octet-stream asset must NOT trigger capture, but captured %+v", info)
+	default:
 	}
 
 	// Aruba Instant On internal system.xml AJAX call must NOT be intercepted

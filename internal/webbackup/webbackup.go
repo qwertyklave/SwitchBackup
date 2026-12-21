@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -137,7 +138,16 @@ func Backup(scheme, host string, port int, username, password, vendorID string) 
 	return nil, ErrNeedsWebCapture
 }
 
-// backupHPE1920S targets HPE OfficeConnect 1920S (Lua/GoAhead web interface).
+var (
+	hpe1920SDownloadQueryRe = regexp.MustCompile(`"[^"]*\?([^"\s]+)"`)
+	hpe1920SFullPathRe      = regexp.MustCompile(`"(/htdocs/[^"\s]+\?[^"\s]+)"`)
+)
+
+// backupHPE1920S targets HPE OfficeConnect 1920S (FastPath / Broadcom Lua web interface).
+// Verified 3-step workflow:
+//  1. POST /htdocs/login/login.lua (obtain session cookie)
+//  2. POST /htdocs/lua/ajax/file_upload_ajax.lua?protocol=6 (stage config & get download token)
+//  3. GET  /htdocs/pages/base/file_http_download.lsp?<params> (download config)
 func backupHPE1920S(client *http.Client, base, host, username, password string) (*Result, error) {
 	loginEndpoints := []string{
 		"/htdocs/login/login.lua",
@@ -146,6 +156,7 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 	}
 
 	loggedIn := false
+	parsedBase, _ := url.Parse(base)
 	for _, ep := range loginEndpoints {
 		form := url.Values{
 			"username": {username},
@@ -161,7 +172,14 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 
 		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusFound {
 			low := strings.ToLower(string(body))
-			if !strings.Contains(low, "invalid username") && !strings.Contains(low, "login failed") && !strings.Contains(low, "authentication failed") {
+			if strings.Contains(low, "invalid username") || strings.Contains(low, "login failed") || strings.Contains(low, "authentication failed") {
+				return nil, errors.New("Web girişi başarısız: kullanıcı adı veya şifre hatalı")
+			}
+			hasCookie := len(resp.Cookies()) > 0
+			if !hasCookie && parsedBase != nil && client.Jar != nil {
+				hasCookie = len(client.Jar.Cookies(parsedBase)) > 0
+			}
+			if hasCookie || resp.StatusCode == http.StatusOK {
 				loggedIn = true
 				break
 			}
@@ -172,22 +190,85 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 		return nil, ErrNeedsWebCapture
 	}
 
-	downloadEndpoints := []string{
-		"/htdocs/pages/base/http_file_download.lsp?type=startup-config",
-		"/htdocs/pages/base/file_download.lua?type=startup-config",
-		"/htdocs/pages/base/file_download.lua?type=running-config",
-		"/htdocs/lua/ajax/file_download_ajax.lua?file=startup-config",
-		"/htdocs/backup/startup-config",
-		"/startup-config.cfg",
-	}
+	// Best-effort clean logout on exit so switch session table stays free
+	defer func() {
+		for _, lep := range []string{"/htdocs/lua/ajax/logout_ajax.lua", "/htdocs/login/login.lua?logout=1"} {
+			if lr, err := client.Get(base + lep); err == nil {
+				_, _ = io.ReadAll(io.LimitReader(lr.Body, 2048))
+				lr.Body.Close()
+				break
+			}
+		}
+	}()
 
-	for _, ep := range downloadEndpoints {
-		res, err := tryDownload(client, base+ep, host, username, password, "hpe-1920s", "HPE OfficeConnect 1920S", ".cfg")
+	referer := base + "/htdocs/pages/base/file_upload_modal.lsp?help=/htdocs/lang/en_us/help/base/help_file_transfer.lsp&filetypes=6&protocol=6"
+	ajaxURL := base + "/htdocs/lua/ajax/file_upload_ajax.lua?protocol=6"
+	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
+
+	// Step 2: Request config staging via AJAX (try URL-encoded first, then multipart/form-data)
+	downloadURLs := stageHPE1920SConfig(client, base, ajaxURL, referer, ts)
+
+	// Fallback static endpoints for older/alternate 1920S firmware builds
+	downloadURLs = append(downloadURLs,
+		base+"/htdocs/pages/base/http_file_download.lsp?type=startup-config",
+		base+"/htdocs/pages/base/file_download.lua?type=startup-config",
+		base+"/htdocs/pages/base/file_download.lua?type=running-config",
+		base+"/htdocs/lua/ajax/file_download_ajax.lua?file=startup-config",
+	)
+
+	for _, dlURL := range downloadURLs {
+		res, err := tryDownloadWithHeaders(client, dlURL, referer, host, "", "hpe-1920s", "HPE OfficeConnect 1920S", ".cfg", false, "", "")
 		if err == nil {
 			return res, nil
 		}
 	}
 	return nil, ErrNeedsWebCapture
+}
+
+func stageHPE1920SConfig(client *http.Client, base, ajaxURL, referer, ts string) []string {
+	var urls []string
+	parseStageResp := func(body string) {
+		if m := hpe1920SFullPathRe.FindStringSubmatch(body); len(m) >= 2 {
+			urls = append(urls, base+m[1])
+		}
+		if m := hpe1920SDownloadQueryRe.FindStringSubmatch(body); len(m) >= 2 {
+			urls = append(urls, base+"/htdocs/pages/base/file_http_download.lsp?"+m[1])
+		}
+	}
+
+	// Attempt 2A: application/x-www-form-urlencoded (PD.01/PD.02 standard)
+	formBody := "file_type_sel[]=config&http_token=" + ts
+	if req, err := http.NewRequest(http.MethodPost, ajaxURL, strings.NewReader(formBody)); err == nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Referer", referer)
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		if resp, err := client.Do(req); err == nil {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+			resp.Body.Close()
+			parseStageResp(string(b))
+		}
+	}
+	if len(urls) > 0 {
+		return urls
+	}
+
+	// Attempt 2B: multipart/form-data (newer PD.02 firmware builds)
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	_ = mw.WriteField("file_type_sel[]", "config")
+	_ = mw.WriteField("http_token", ts)
+	_ = mw.Close()
+	if req, err := http.NewRequest(http.MethodPost, ajaxURL, &mpBuf); err == nil {
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Referer", referer)
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		if resp, err := client.Do(req); err == nil {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+			resp.Body.Close()
+			parseStageResp(string(b))
+		}
+	}
+	return urls
 }
 
 // backupHPE1920 targets HPE 1910 / 1920 (Comware 5 web UI).
@@ -455,13 +536,20 @@ func backupZyxel(client *http.Client, base, host, username, password string) (*R
 }
 
 func tryDownload(client *http.Client, targetURL, host, username, password, vendorID, vendorLabel, fallbackExt string) (*Result, error) {
-	return tryDownloadSession(client, targetURL, host, "", vendorID, vendorLabel, fallbackExt, true, username, password)
+	return tryDownloadWithHeaders(client, targetURL, "", host, "", vendorID, vendorLabel, fallbackExt, true, username, password)
 }
 
 func tryDownloadSession(client *http.Client, targetURL, host, fallbackSysName, vendorID, vendorLabel, fallbackExt string, useBasicAuth bool, username, password string) (*Result, error) {
+	return tryDownloadWithHeaders(client, targetURL, "", host, fallbackSysName, vendorID, vendorLabel, fallbackExt, useBasicAuth, username, password)
+}
+
+func tryDownloadWithHeaders(client *http.Client, targetURL, referer, host, fallbackSysName, vendorID, vendorLabel, fallbackExt string, useBasicAuth bool, username, password string) (*Result, error) {
 	req, err := http.NewRequest(http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, err
+	}
+	if referer != "" {
+		req.Header.Set("Referer", referer)
 	}
 	if useBasicAuth && username != "" {
 		req.SetBasicAuth(username, password)
@@ -562,8 +650,8 @@ func IsInvalidBackupPayload(data []byte, contentType string) bool {
 		}
 	}
 
-	if strings.HasPrefix(low, "{") && len(data) < 1024 {
-		jsonErrorMarkers := []string{`"error"`, `"unauthorized"`, `"status"`, `"login"`}
+	if strings.HasPrefix(low, "{") && len(data) < 2048 {
+		jsonErrorMarkers := []string{`"error"`, `"unauthorized"`, `"status"`, `"login"`, `"successful"`, `"result"`}
 		for _, marker := range jsonErrorMarkers {
 			if strings.Contains(low, marker) {
 				return true

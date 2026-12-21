@@ -56,8 +56,6 @@ type Session struct {
 var backupExts = map[string]bool{
 	".cfg":    true,
 	".conf":   true,
-	".bin":    true,
-	".txt":    true,
 	".rsc":    true,
 	".tar":    true,
 	".gz":     true,
@@ -65,8 +63,34 @@ var backupExts = map[string]bool{
 	".zip":    true,
 	".backup": true,
 	".bak":    true,
-	".dat":    true,
 	".exp":    true,
+}
+
+// staticAssetExts must NEVER be intercepted even if an embedded switch web server
+// mistakenly sends them with Content-Type: application/octet-stream (e.g. HPE 1920S).
+var staticAssetExts = map[string]bool{
+	".js":    true,
+	".mjs":   true,
+	".css":   true,
+	".png":   true,
+	".jpg":   true,
+	".jpeg":  true,
+	".gif":   true,
+	".ico":   true,
+	".svg":   true,
+	".webp":  true,
+	".woff":  true,
+	".woff2": true,
+	".ttf":   true,
+	".eot":   true,
+	".otf":   true,
+	".map":   true,
+	".htm":   true,
+	".html":  true,
+	".xml":   true,
+	".json":  true,
+	".swf":   true,
+	".cur":   true,
 }
 
 // Start launches an ephemeral 127.0.0.1 reverse proxy pointing to the target switch.
@@ -249,6 +273,7 @@ func (s *Session) shouldIntercept(resp *http.Response) bool {
 		return false
 	}
 
+	// Explicit Content-Disposition: attachment is the gold standard for real backup downloads
 	cd := resp.Header.Get("Content-Disposition")
 	if cd != "" {
 		disp, _, err := mime.ParseMediaType(cd)
@@ -257,18 +282,40 @@ func (s *Session) shouldIntercept(resp *http.Response) bool {
 		}
 	}
 
+	reqPath := ""
+	ext := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		reqPath = strings.ToLower(resp.Request.URL.Path)
+		ext = strings.ToLower(path.Ext(reqPath))
+	}
+
+	// Never intercept static UI assets (fonts, icons, images, JS, CSS, HTML, XML, JSON)
+	if staticAssetExts[ext] {
+		return false
+	}
+
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(ct, "text/html") || strings.Contains(ct, "javascript") || strings.Contains(ct, "text/css") || strings.Contains(ct, "image/") || strings.Contains(ct, "font/") {
+		return false
+	}
+
+	// Genuine backup file extension in URL path
+	if backupExts[ext] {
+		return true
+	}
+
+	// Only intercept generic binary/archive Content-Types when URL path looks like a real backup/download endpoint
 	if strings.Contains(ct, "application/octet-stream") ||
 		strings.Contains(ct, "application/x-binary") ||
 		strings.Contains(ct, "application/x-gzip") ||
 		strings.Contains(ct, "application/gzip") ||
 		strings.Contains(ct, "application/zip") {
-		return true
-	}
-
-	if resp.Request != nil && resp.Request.URL != nil {
-		ext := strings.ToLower(path.Ext(resp.Request.URL.Path))
-		if backupExts[ext] && !strings.Contains(ct, "text/html") && !strings.Contains(ct, "application/javascript") && !strings.Contains(ct, "text/css") {
+		if strings.Contains(reqPath, "download") ||
+			strings.Contains(reqPath, "backup") ||
+			strings.Contains(reqPath, "export") ||
+			strings.Contains(reqPath, "startup") ||
+			strings.Contains(reqPath, "running") ||
+			strings.Contains(reqPath, "config") {
 			return true
 		}
 	}
@@ -391,7 +438,8 @@ func (s *Session) handleIntercept(resp *http.Response) error {
 	resp.ContentLength = int64(len(data))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(data)))
 
-	if len(data) < 120 || webbackup.IsInvalidBackupPayload(data, resp.Header.Get("Content-Type")) {
+	// Reject tiny payloads (< 400 bytes) or HTML/XML/JSON API envelopes so UI assets are never saved
+	if len(data) < 400 || webbackup.IsInvalidBackupPayload(data, resp.Header.Get("Content-Type")) {
 		return nil
 	}
 

@@ -806,7 +806,35 @@ func (a *App) runBackupForSwitch(id string) {
 		}
 		lastErr = err.Error()
 		lowErr := strings.ToLower(lastErr)
-		if strings.Contains(lowErr, "unable to authenticate") || strings.Contains(lowErr, "authentication failed") {
+		var restrictedErr *sshbackup.RestrictedCLIError
+		if errors.As(err, &restrictedErr) {
+			// HPE V1910 / 1910 / 1920 restricted SSH menu -> hand off cleanly to Web / Web Capture
+			det.VendorID = restrictedErr.VendorID
+			det.VendorLabel = restrictedErr.VendorLabel
+			a.updateItem(id, func(s *SwitchItem) {
+				s.VendorID = restrictedErr.VendorID
+				s.VendorLabel = restrictedErr.VendorLabel
+				if restrictedErr.Hostname != "" {
+					s.SwitchName = restrictedErr.Hostname
+				}
+			})
+			a.addLog("warn", fmt.Sprintf("[%s] %s — Web arayüzüne geçiliyor", targetIP, restrictedErr.Error()))
+			if !det.HTTPSOpen && !det.HTTPOpen {
+				webDet := detector.DetectWeb(targetIP)
+				if webDet.HTTPSOpen || webDet.HTTPOpen {
+					det.HTTPSOpen = webDet.HTTPSOpen
+					det.HTTPSPort = webDet.HTTPSPort
+					det.HTTPOpen = webDet.HTTPOpen
+					det.HTTPPort = webDet.HTTPPort
+					det.WebScheme = webDet.WebScheme
+					det.WebPort = webDet.WebPort
+					a.updateItem(id, func(s *SwitchItem) {
+						s.WebScheme = det.WebScheme
+						s.WebPort = det.WebPort
+					})
+				}
+			}
+		} else if strings.Contains(lowErr, "unable to authenticate") || strings.Contains(lowErr, "authentication failed") {
 			sshAuthFailed = true
 			lastErr = "SSH girişi reddedildi: kullanıcı adı veya şifre hatalı (veya SSH yetkisi yok)"
 			a.addLog("error", fmt.Sprintf("[%s] %s", targetIP, lastErr))

@@ -21,9 +21,17 @@ func TestBackupHPE1920SSuccess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/htdocs/login/login.lua":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "1920s-sess", Path: "/"})
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("OK"))
-		case "/htdocs/pages/base/http_file_download.lsp":
+		case "/htdocs/lua/ajax/file_upload_ajax.lua":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"successful": "ready", "url": "/htdocs/pages/base/file_http_download.lsp?filename=startup-config&key=abc123"}`))
+		case "/htdocs/pages/base/file_http_download.lsp":
+			if r.URL.Query().Get("key") != "abc123" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			w.Header().Set("Content-Disposition", `attachment; filename="startup-config.cfg"`)
 			w.Header().Set("Content-Type", "application/octet-stream")
 			_, _ = w.Write([]byte(cfg))

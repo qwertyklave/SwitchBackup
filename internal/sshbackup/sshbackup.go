@@ -26,6 +26,18 @@ type BackupResult struct {
 	Protocol    string // "ssh" or "telnet"
 }
 
+// RestrictedCLIError indicates an HPE V1910/1910/1920 Comware 5.20 switch whose SSH
+// shell starts in restricted menu mode (summary/ipsetup only) without display current-configuration.
+type RestrictedCLIError struct {
+	Hostname    string
+	VendorID    string
+	VendorLabel string
+}
+
+func (e *RestrictedCLIError) Error() string {
+	return fmt.Sprintf("%s kısıtlı SSH menüsünde — Web arayüzü veya Enable Şifresi ile yedeklenmeli", e.VendorLabel)
+}
+
 var (
 	ansiRe          = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z0-9]`)
 	moreRe          = regexp.MustCompile(`(?i)(--+\s*more\s*--+|press any key to continue|----\s*more\s*----)`)
@@ -326,6 +338,53 @@ func runInteractiveBackup(stdin io.Writer, stdout io.Reader, banner, hintedVendo
 
 	// Execute primary backup command with pagination handling
 	cleaned := execInteractiveCommand(stdin, sb, waitQuiet, disableCmds, backupCmd)
+
+	// If Comware/Huawei prompt returned an error, check for HPE V1910 / 1910 / 1920 restricted menu CLI
+	if !isValidConfigOutput(cleaned) && (comwarePromptRe.MatchString(introClean) || vendorID == "hpe-comware" || vendorID == "huawei-vrp") {
+		// If the user explicitly supplied an Enable/CLI unlock password, try unlocking Comware full CLI
+		if enablePassword != "" {
+			sb.Reset()
+			_, _ = io.WriteString(stdin, "_cmdline-mode on\r\n")
+			r1 := strings.ToLower(stripANSI(waitQuiet(2500*time.Millisecond, 500*time.Millisecond)))
+			if strings.Contains(r1, "continue") || strings.Contains(r1, "[y/n]") {
+				sb.Reset()
+				_, _ = io.WriteString(stdin, "y\r\n")
+				r2 := strings.ToLower(stripANSI(waitQuiet(2500*time.Millisecond, 500*time.Millisecond)))
+				if strings.Contains(r2, "password") {
+					sb.Reset()
+					_, _ = io.WriteString(stdin, enablePassword+"\r\n")
+					_ = waitQuiet(2500*time.Millisecond, 500*time.Millisecond)
+					unlocked := execInteractiveCommand(stdin, sb, waitQuiet, []string{"screen-length disable"}, "display current-configuration")
+					if isValidConfigOutput(unlocked) {
+						cleaned = unlocked
+						vendorID = "hpe-comware"
+						vendorLabel = "HPE Comware"
+						ext = ".cfg"
+					}
+				}
+			}
+		}
+
+		// Still invalid? Probe `summary` to detect HPE V1910 / 1910 / 1920 restricted menu CLI cleanly
+		if !isValidConfigOutput(cleaned) {
+			sb.Reset()
+			_, _ = io.WriteString(stdin, "summary\r\n")
+			sumOut := stripANSI(waitQuiet(3*time.Second, 600*time.Millisecond))
+			lowSum := strings.ToLower(sumOut)
+			if strings.Contains(lowSum, "select menu option") || strings.Contains(lowSum, "v1910") || strings.Contains(lowSum, "1910-") || strings.Contains(lowSum, "1920-") || strings.Contains(lowSum, "comware software, version 5.") {
+				_, _ = io.WriteString(stdin, "\r\nquit\r\n")
+				vID, vLabel := "hpe-1910", "HPE V1910 / 1910"
+				if strings.Contains(lowSum, "1920") {
+					vID, vLabel = "hpe-1920", "HPE 1920 Series"
+				}
+				return nil, &RestrictedCLIError{
+					Hostname:    prompt,
+					VendorID:    vID,
+					VendorLabel: vLabel,
+				}
+			}
+		}
+	}
 
 	// Automatic in-session fallback to opposite vendor CLI family if primary output looks invalid
 	if !isValidConfigOutput(cleaned) {
