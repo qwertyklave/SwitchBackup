@@ -790,6 +790,7 @@ func (a *App) runBackupForSwitch(id string) {
 	defer wipe()
 
 	var lastErr string
+	sshAuthFailed := false
 
 	// Katman 2A: SSH first
 	if det.SSHOpen {
@@ -804,31 +805,43 @@ func (a *App) runBackupForSwitch(id string) {
 			return
 		}
 		lastErr = err.Error()
-		a.addLog("warn", fmt.Sprintf("[%s] SSH yedeği başarısız (%s), web arayüzü kontrol ediliyor", targetIP, err.Error()))
-		// Lazily probe HTTPS/HTTP only when SSH failed, avoiding unnecessary port scans on healthy SSH switches
-		if !det.HTTPSOpen && !det.HTTPOpen {
-			webDet := detector.DetectWeb(targetIP)
-			if webDet.HTTPSOpen || webDet.HTTPOpen {
-				det.HTTPSOpen = webDet.HTTPSOpen
-				det.HTTPSPort = webDet.HTTPSPort
-				det.HTTPOpen = webDet.HTTPOpen
-				det.HTTPPort = webDet.HTTPPort
-				det.WebScheme = webDet.WebScheme
-				det.WebPort = webDet.WebPort
-				if webDet.VendorID != "" && !strings.HasPrefix(webDet.VendorID, "unknown-") {
+		lowErr := strings.ToLower(lastErr)
+		if strings.Contains(lowErr, "unable to authenticate") || strings.Contains(lowErr, "authentication failed") {
+			sshAuthFailed = true
+			lastErr = "SSH girişi reddedildi: kullanıcı adı veya şifre hatalı (veya SSH yetkisi yok)"
+			a.addLog("error", fmt.Sprintf("[%s] %s", targetIP, lastErr))
+		} else {
+			a.addLog("warn", fmt.Sprintf("[%s] SSH yedeği başarısız (%s)", targetIP, err.Error()))
+			// Only probe web lazily for known web-managed switches (HPE 1910/1920/1920S, Aruba Instant On, etc.)
+			// Never misclassify a Huawei/Cisco CLI switch as a web-only switch just because HTTPS 443 is open.
+			if !det.HTTPSOpen && !det.HTTPOpen {
+				webDet := detector.DetectWeb(targetIP)
+				if isWebManagedVendor(webDet.VendorID) {
+					det.HTTPSOpen = webDet.HTTPSOpen
+					det.HTTPSPort = webDet.HTTPSPort
+					det.HTTPOpen = webDet.HTTPOpen
+					det.HTTPPort = webDet.HTTPPort
+					det.WebScheme = webDet.WebScheme
+					det.WebPort = webDet.WebPort
 					det.VendorID = webDet.VendorID
 					det.VendorLabel = webDet.VendorLabel
-				}
-				a.updateItem(id, func(s *SwitchItem) {
-					s.WebScheme = det.WebScheme
-					s.WebPort = det.WebPort
-					if webDet.VendorLabel != "" && !strings.HasPrefix(webDet.VendorID, "unknown-") {
+					a.updateItem(id, func(s *SwitchItem) {
+						s.WebScheme = det.WebScheme
+						s.WebPort = det.WebPort
 						s.VendorID = det.VendorID
 						s.VendorLabel = det.VendorLabel
-					}
-				})
+					})
+				}
 			}
 		}
+	}
+
+	if sshAuthFailed {
+		a.updateItem(id, func(s *SwitchItem) {
+			s.Status = StatusError
+			s.Message = lastErr
+		})
+		return
 	}
 
 	// Katman 1: Automated HTTP/HTTPS web profiles (HPE 1920/1920S, Aruba Instant On 1930, etc.)
@@ -898,6 +911,14 @@ func (a *App) runBackupForSwitch(id string) {
 		s.Message = lastErr
 	})
 	a.addLog("error", fmt.Sprintf("[%s] Hata: %s", targetIP, lastErr))
+}
+
+func isWebManagedVendor(vendorID string) bool {
+	switch vendorID {
+	case "hpe-1910", "hpe-1920", "hpe-1920s", "aruba-instanton-1930", "aruba-instanton", "cisco-sg", "tplink", "zyxel", "dlink":
+		return true
+	}
+	return false
 }
 
 func (a *App) finishSuccess(id, hostname, vendorID, vendorLabel, proto, ext string, data []byte) {

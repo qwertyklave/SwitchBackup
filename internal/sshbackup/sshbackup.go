@@ -264,11 +264,12 @@ func runInteractiveBackup(stdin io.Writer, stdout io.Reader, banner, hintedVendo
 		}
 	}()
 
-	// Wait for initial banner/prompt and handle "Press any key to continue" (Aruba/ProCurve)
+	// Wait for initial banner/prompt and handle Aruba "Press any key" + Huawei password-change nag prompts
 	waitQuiet := func(maxWait, quiet time.Duration) string {
 		deadline := time.Now().Add(maxWait)
 		lastLen := 0
 		lastChange := time.Now()
+		answeredNag := false
 		for time.Now().Before(deadline) {
 			cur := sb.String()
 			if len(cur) != lastLen {
@@ -278,6 +279,10 @@ func runInteractiveBackup(stdin io.Writer, stdout io.Reader, banner, hintedVendo
 				if strings.Contains(low, "press any key to continue") {
 					_, _ = io.WriteString(stdin, "\r\n")
 					time.Sleep(300 * time.Millisecond)
+				} else if !answeredNag && (strings.Contains(low, "change now? [y/n]") || strings.Contains(low, "modify the password") || strings.Contains(low, "change the password? [y/n]")) {
+					answeredNag = true
+					_, _ = io.WriteString(stdin, "n\r\n")
+					time.Sleep(400 * time.Millisecond)
 				}
 			} else if lastLen > 0 && time.Since(lastChange) >= quiet {
 				return cur
@@ -352,6 +357,13 @@ func runInteractiveBackup(stdin io.Writer, stdout io.Reader, banner, hintedVendo
 		return nil, fmt.Errorf("geçerli switch konfigürasyonu alınamadı (cihaz hata döndürdü veya çıktı çok kısa: %s)", vendorLabel)
 	}
 
+	// Refine vendor label from actual config content (distinguish Huawei VRP vs HPE Comware accurately)
+	lowCfg := strings.ToLower(cleaned)
+	if vendorID == "hpe-comware" && (strings.Contains(lowCfg, "huawei") || strings.Contains(lowCfg, "vrpv") || strings.Contains(lowCfg, "vlan batch") || strings.Contains(lowCfg, "interface vlanif") || strings.Contains(lowCfg, "!software version v")) {
+		vendorID = "huawei-vrp"
+		vendorLabel = "Huawei VRP"
+	}
+
 	// Double check hostname from config content first, then CLI prompt, then IP
 	hostname := storage.ExtractHostnameFromConfig([]byte(cleaned))
 	if hostname == "" && prompt != "" {
@@ -372,12 +384,17 @@ func runInteractiveBackup(stdin io.Writer, stdout io.Reader, banner, hintedVendo
 }
 
 func execInteractiveCommand(stdin io.Writer, sb *streamBuf, waitQuiet func(maxWait, quiet time.Duration) string, disableCmds []string, backupCmd string) string {
-	// Disable pagination (harmless if one variant is ignored)
+	// Disable pagination cleanly; if the first command succeeds without error on Huawei/Comware, skip redundant variants
 	for _, cmd := range disableCmds {
 		sb.Reset()
 		_, _ = io.WriteString(stdin, cmd+"\r\n")
-		_ = waitQuiet(1500*time.Millisecond, 400*time.Millisecond)
+		resp := strings.ToLower(stripANSI(waitQuiet(2500*time.Millisecond, 500*time.Millisecond)))
+		if (cmd == "screen-length 0 temporary" || cmd == "screen-length disable") &&
+			!strings.Contains(resp, "unrecognized") && !strings.Contains(resp, "error") && !strings.Contains(resp, "invalid") {
+			break
+		}
 	}
+	time.Sleep(250 * time.Millisecond)
 
 	// Execute backup command and automatically advance any ---- More ---- / --More-- prompts
 	sb.Reset()
@@ -446,6 +463,12 @@ func isValidConfigOutput(cleaned string) bool {
 		return false
 	}
 
+	// Large output containing real switch config keywords is valid even if a prior pagination command echoed an error
+	lowFull := strings.ToLower(trimmed)
+	if len(trimmed) >= 600 && (strings.Contains(lowFull, "interface ") || strings.Contains(lowFull, "vlan ") || strings.Contains(lowFull, "sysname ") || strings.Contains(lowFull, "hostname ")) {
+		return true
+	}
+
 	head := trimmed
 	if len(head) > 500 {
 		head = head[:500]
@@ -485,10 +508,10 @@ func selectProfile(banner, introClean, hintedVendor string) (vendorID, label str
 
 	switch {
 	case hasComwarePrompt || strings.Contains(b, "comware") || strings.Contains(intro, "comware") || strings.Contains(intro, "sysname") || strings.Contains(intro, "h3c") || h == "hpe-comware":
-		if strings.Contains(b, "huawei") || strings.Contains(intro, "huawei") || strings.Contains(intro, "vrp") || h == "huawei-vrp" {
+		if strings.Contains(b, "huawei") || strings.Contains(intro, "huawei") || strings.Contains(intro, "vrp") || strings.Contains(intro, "vty users") || h == "huawei-vrp" {
 			return "huawei-vrp", "Huawei VRP", []string{"screen-length 0 temporary", "screen-length disable"}, "display current-configuration", ".cfg"
 		}
-		return "hpe-comware", "HPE Comware", []string{"screen-length disable", "screen-length 0 temporary"}, "display current-configuration", ".cfg"
+		return "hpe-comware", "HPE Comware", []string{"screen-length 0 temporary", "screen-length disable"}, "display current-configuration", ".cfg"
 	case strings.Contains(b, "huawei") || strings.Contains(intro, "huawei") || strings.Contains(intro, "vrp") || h == "huawei-vrp":
 		return "huawei-vrp", "Huawei VRP", []string{"screen-length 0 temporary", "screen-length disable"}, "display current-configuration", ".cfg"
 	case strings.Contains(b, "arubaos-cx") || strings.Contains(intro, "arubaos-cx") || strings.Contains(b, "aoscx") || h == "aruba-cx":
