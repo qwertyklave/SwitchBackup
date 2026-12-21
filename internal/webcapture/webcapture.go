@@ -245,10 +245,11 @@ func (s *Session) rewriteHeaders(resp *http.Response, targetURL *url.URL) {
 		}
 	}
 
-	// Remove strict HSTS / CSP restrictions so localhost autofill works seamlessly
+	// Remove strict HSTS / CSP / X-Frame-Options restrictions so framesets & localhost autofill work seamlessly
 	resp.Header.Del("Strict-Transport-Security")
 	resp.Header.Del("Content-Security-Policy")
 	resp.Header.Del("Content-Security-Policy-Report-Only")
+	resp.Header.Del("X-Frame-Options")
 }
 
 func sanitizeCookieHeader(header string) string {
@@ -397,17 +398,22 @@ var t=setInterval(function(){
 },300);
 })();</script>`, string(uJSON), string(pJSON))
 
-	// Insert before </body> (case-insensitive) or append at end
+	// Do NOT inject into <frameset> documents or HTML without </body> (e.g. HPE V1910 index.htm),
+	// otherwise Chromium/Edge renders a blank white page.
 	low := bytes.ToLower(body)
-	var out []byte
-	if idx := bytes.LastIndex(low, []byte("</body>")); idx >= 0 {
-		out = make([]byte, 0, len(body)+len(script))
-		out = append(out, body[:idx]...)
-		out = append(out, script...)
-		out = append(out, body[idx:]...)
-	} else {
-		out = append(body, script...)
+	idx := bytes.LastIndex(low, []byte("</body>"))
+	if bytes.Contains(low, []byte("<frameset")) || idx < 0 {
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		resp.ContentLength = int64(len(body))
+		resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+		resp.Header.Del("Content-Encoding")
+		return nil
 	}
+
+	out := make([]byte, 0, len(body)+len(script))
+	out = append(out, body[:idx]...)
+	out = append(out, script...)
+	out = append(out, body[idx:]...)
 
 	resp.Body = io.NopCloser(bytes.NewReader(out))
 	resp.ContentLength = int64(len(out))

@@ -145,16 +145,24 @@ func Backup(scheme, host string, port int, username, password, vendorID string) 
 }
 
 var (
-	hpe1920SDownloadQueryRe = regexp.MustCompile(`"[^"]*\?([^"\s]+)"`)
-	hpe1920SFullPathRe      = regexp.MustCompile(`"(/htdocs/[^"\s]+\?[^"\s]+)"`)
+	hpe1920SDownloadLSPRe   = regexp.MustCompile(`file_http_download\.lsp\?([^"'\s<>]+)`)
+	hpe1920SFullPathRe      = regexp.MustCompile(`"(/htdocs/[^"\s]*download[^"\s]*\?[^"\s]+)"`)
+	hpe1920SDownloadQueryRe = regexp.MustCompile(`"[^"]*\?((?:[^"\s]*?(?:file|key|token|config)[^"\s]*))"`)
 )
 
 // backupHPE1920S targets HPE OfficeConnect 1920S (FastPath / Broadcom Lua web interface).
 // Verified 3-step workflow:
-//  1. POST /htdocs/login/login.lua (obtain session cookie)
+//  0. GET  / (initialize pre-login session/cookie if required by PD.01.xx)
+//  1. POST /htdocs/login/login.lua (obtain authenticated session cookie)
 //  2. POST /htdocs/lua/ajax/file_upload_ajax.lua?protocol=6 (stage config & get download token)
 //  3. GET  /htdocs/pages/base/file_http_download.lsp?<params> (download config)
 func backupHPE1920S(client *http.Client, base, host, username, password string) (*Result, error) {
+	// Step 0: Warm up landing page (initializes pre-login session cookies on PD.01.05)
+	if r0, err := client.Get(base + "/"); err == nil {
+		_, _ = io.ReadAll(io.LimitReader(r0.Body, 16384))
+		r0.Body.Close()
+	}
+
 	loginEndpoints := []string{
 		"/htdocs/login/login.lua",
 		"/htdocs/lua/ajax/login_ajax.lua",
@@ -167,7 +175,6 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 		form := url.Values{
 			"username": {username},
 			"password": {password},
-			"submit":   {"Login"},
 		}
 		resp, err := client.PostForm(base+ep, form)
 		if err != nil {
@@ -181,6 +188,9 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 			if strings.Contains(low, "invalid username") || strings.Contains(low, "login failed") || strings.Contains(low, "authentication failed") {
 				return nil, errors.New("Web girişi başarısız: kullanıcı adı veya şifre hatalı")
 			}
+			if strings.Contains(low, "maximum number of") || strings.Contains(low, "already logged in") {
+				return nil, errors.New("Switch'te başka bir web oturumu açık (önce tarayıcıdan Log Out yapın)")
+			}
 			hasCookie := len(resp.Cookies()) > 0
 			if !hasCookie && parsedBase != nil && client.Jar != nil {
 				hasCookie = len(client.Jar.Cookies(parsedBase)) > 0
@@ -193,10 +203,10 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 	}
 
 	if !loggedIn {
-		return nil, ErrNeedsWebCapture
+		return nil, fmt.Errorf("%w (1920S giriş oturumu açılamadı)", ErrNeedsWebCapture)
 	}
 
-	// Best-effort clean logout on exit so 1920S session slots (often limited to 1-2 sessions) are freed immediately
+	// Best-effort clean logout on exit so 1920S session slots are freed immediately
 	defer func() {
 		for _, lep := range []string{
 			"/htdocs/login/login.lua?logout=1",
@@ -216,18 +226,15 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 	referer := base + "/htdocs/pages/base/file_upload_modal.lsp?help=/htdocs/lang/en_us/help/base/help_file_transfer.lsp&filetypes=6&protocol=6"
 	ajaxURL := base + "/htdocs/lua/ajax/file_upload_ajax.lua?protocol=6"
 
-	// Warm up modal endpoint so Lua session initializes file transfer context on PD.01.xx firmware
-	if mr, err := client.Get(referer); err == nil {
-		_, _ = io.ReadAll(io.LimitReader(mr.Body, 8192))
-		mr.Body.Close()
-	}
-
 	// Step 2: Request config staging via AJAX (retry briefly if switch reports busy/in_progress)
 	var downloadURLs []string
+	var lastStageStatus string
 	for attempt := 0; attempt < 3; attempt++ {
 		ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
-		downloadURLs = stageHPE1920SConfig(client, base, ajaxURL, referer, ts)
-		if len(downloadURLs) > 0 {
+		urls, stageInfo := stageHPE1920SConfig(client, base, ajaxURL, referer, ts)
+		lastStageStatus = stageInfo
+		if len(urls) > 0 {
+			downloadURLs = urls
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -247,17 +254,34 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 			return res, nil
 		}
 	}
+	if lastStageStatus != "" {
+		return nil, fmt.Errorf("%w (1920S stage: %s)", ErrNeedsWebCapture, lastStageStatus)
+	}
 	return nil, ErrNeedsWebCapture
 }
 
-func stageHPE1920SConfig(client *http.Client, base, ajaxURL, referer, ts string) []string {
+func stageHPE1920SConfig(client *http.Client, base, ajaxURL, referer, ts string) ([]string, string) {
 	var urls []string
-	parseStageResp := func(body string) {
-		if m := hpe1920SFullPathRe.FindStringSubmatch(body); len(m) >= 2 {
+	var lastSummary string
+	parseStageResp := func(statusCode int, body string) {
+		unescaped := strings.ReplaceAll(body, `\/`, `/`)
+		if m := hpe1920SDownloadLSPRe.FindStringSubmatch(unescaped); len(m) >= 2 {
+			urls = append(urls, base+"/htdocs/pages/base/file_http_download.lsp?"+m[1])
+		}
+		if m := hpe1920SFullPathRe.FindStringSubmatch(unescaped); len(m) >= 2 {
 			urls = append(urls, base+m[1])
 		}
-		if m := hpe1920SDownloadQueryRe.FindStringSubmatch(body); len(m) >= 2 {
-			urls = append(urls, base+"/htdocs/pages/base/file_http_download.lsp?"+m[1])
+		if len(urls) == 0 {
+			if m := hpe1920SDownloadQueryRe.FindStringSubmatch(unescaped); len(m) >= 2 {
+				urls = append(urls, base+"/htdocs/pages/base/file_http_download.lsp?"+m[1])
+			}
+		}
+		if len(urls) == 0 {
+			snippet := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(body, "\r", ""), "\n", " "))
+			if len(snippet) > 90 {
+				snippet = snippet[:90]
+			}
+			lastSummary = fmt.Sprintf("HTTP %d: %s", statusCode, snippet)
 		}
 	}
 
@@ -270,11 +294,11 @@ func stageHPE1920SConfig(client *http.Client, base, ajaxURL, referer, ts string)
 		if resp, err := client.Do(req); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
 			resp.Body.Close()
-			parseStageResp(string(b))
+			parseStageResp(resp.StatusCode, string(b))
 		}
 	}
 	if len(urls) > 0 {
-		return urls
+		return urls, ""
 	}
 
 	// Attempt 2B: multipart/form-data (newer PD.02 firmware builds)
@@ -290,10 +314,10 @@ func stageHPE1920SConfig(client *http.Client, base, ajaxURL, referer, ts string)
 		if resp, err := client.Do(req); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
 			resp.Body.Close()
-			parseStageResp(string(b))
+			parseStageResp(resp.StatusCode, string(b))
 		}
 	}
-	return urls
+	return urls, lastSummary
 }
 
 // backupHPE1920 targets HPE 1910 / 1920 (Comware 5 web UI).

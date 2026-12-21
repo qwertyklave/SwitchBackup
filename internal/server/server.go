@@ -895,6 +895,8 @@ func (a *App) runBackupForSwitch(id string) {
 		}
 		if !errors.Is(err, webbackup.ErrNeedsWebCapture) {
 			lastErr = err.Error()
+		} else if err.Error() != webbackup.ErrNeedsWebCapture.Error() {
+			a.addLog("warn", fmt.Sprintf("[%s] %s", targetIP, err.Error()))
 		}
 	}
 
