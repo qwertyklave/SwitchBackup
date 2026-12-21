@@ -17,7 +17,7 @@ import (
 )
 
 func TestBackupHPE1920SSuccess(t *testing.T) {
-	cfg := "!\nhostname LAB-1920S\nvlan 1\n name DEFAULT\nvlan 10\n name MGMT\ninterface 1/1\n description UPLINK-CORE-SWITCH\n switchport mode trunk\n!\nend\n"
+	cfg := "!\nhostname LAB-1920S\nvlan 1\n name DEFAULT\nvlan 10\n name MGMT\nvlan 20\n name USERS\nvlan 30\n name VOICE\ninterface 1/1\n description UPLINK-CORE-SWITCH\n switchport mode trunk\n switchport trunk allowed vlan 1,10,20,30\ninterface 1/2\n description WORKSTATION-01\n switchport mode access\n switchport access vlan 20\ninterface 1/3\n description WORKSTATION-02\n switchport mode access\n switchport access vlan 20\ninterface 1/4\n description PHONE-01\n switchport mode access\n switchport access vlan 30\n!\nend\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/htdocs/login/login.lua":
@@ -102,7 +102,7 @@ func TestBackupArubaInstantOnRSALoginAndDownload(t *testing.T) {
 	})
 
 	loggedOut := false
-	mockCfg := "config-file-header\nSW-LAB-1930-01\nvInstantOn_1930_2.9.0.0\n@\n!\nvlan database\nvlan 10,20,30,40\nexit\nhostname SW-LAB-1930-01\ninterface gigabitethernet1\n switchport mode trunk\n!\n"
+	mockCfg := "config-file-header\nSW-LAB-1930-01\nvInstantOn_1930_2.9.0.0\n@\n!\nvlan database\nvlan 10,20,30,40\nexit\nhostname SW-LAB-1930-01\nmanagement vlan 10\ninterface vlan 10\n ip address 192.0.2.10 255.255.255.0\ninterface gigabitethernet1\n description UPLINK-CORE\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30,40\ninterface gigabitethernet2\n description ACCESS-PORT-02\n switchport mode access\n switchport access vlan 20\ninterface gigabitethernet3\n description ACCESS-PORT-03\n switchport mode access\n switchport access vlan 30\n!\n"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

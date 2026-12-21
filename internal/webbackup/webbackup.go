@@ -77,27 +77,36 @@ func Backup(scheme, host string, port int, username, password, vendorID string) 
 
 	switch vendorID {
 	case "hpe-1920s":
-		// Some newer HPE 1920S / Instant On devices also use the /cs<hex>/hpe/ WCD protocol
-		if res, err := backupArubaInstantOn(client, base, host, username, password, "hpe-1920s"); err == nil {
+		// Use a clean, isolated client/cookie jar for HPE 1920S Lua first so GET / doesn't pollute SID cookies
+		if res, err := backupHPE1920S(client, base, host, username, password); err == nil {
 			return res, nil
 		} else if !errors.Is(err, ErrNeedsWebCapture) {
 			return nil, err
 		}
-		if res, err := backupHPE1920S(client, base, host, username, password); err == nil {
+		// Fallback to /cs<hex>/hpe/ WCD for newer Instant On / GoAhead firmware on a fresh client
+		c2, tr2 := newClient()
+		defer tr2.CloseIdleConnections()
+		if res, err := backupArubaInstantOn(c2, base, host, username, password, "hpe-1920s"); err == nil {
 			return res, nil
+		} else if !errors.Is(err, ErrNeedsWebCapture) {
+			return nil, err
 		}
 	case "hpe-1910":
 		if res, err := backupHPE1920(client, base, host, username, password, "hpe-1910", "HPE 1910 Series"); err == nil {
 			return res, nil
 		}
-		if res, err := backupArubaInstantOn(client, base, host, username, password, "hpe-1910"); err == nil {
+		c2, tr2 := newClient()
+		defer tr2.CloseIdleConnections()
+		if res, err := backupArubaInstantOn(c2, base, host, username, password, "hpe-1910"); err == nil {
 			return res, nil
 		}
 	case "hpe-1920":
 		if res, err := backupHPE1920(client, base, host, username, password, "hpe-1920", "HPE 1920 Series"); err == nil {
 			return res, nil
 		}
-		if res, err := backupArubaInstantOn(client, base, host, username, password, "hpe-1920"); err == nil {
+		c2, tr2 := newClient()
+		defer tr2.CloseIdleConnections()
+		if res, err := backupArubaInstantOn(c2, base, host, username, password, "hpe-1920"); err == nil {
 			return res, nil
 		}
 	case "aruba-instanton-1930", "aruba-instanton":
@@ -187,23 +196,42 @@ func backupHPE1920S(client *http.Client, base, host, username, password string) 
 		return nil, ErrNeedsWebCapture
 	}
 
-	// Best-effort clean logout on exit so switch session table stays free
+	// Best-effort clean logout on exit so 1920S session slots (often limited to 1-2 sessions) are freed immediately
 	defer func() {
-		for _, lep := range []string{"/htdocs/lua/ajax/logout_ajax.lua", "/htdocs/login/login.lua?logout=1"} {
+		for _, lep := range []string{
+			"/htdocs/login/login.lua?logout=1",
+			"/htdocs/pages/main/logout.lsp",
+			"/htdocs/lua/ajax/logout_ajax.lua",
+		} {
 			if lr, err := client.Get(base + lep); err == nil {
 				_, _ = io.ReadAll(io.LimitReader(lr.Body, 2048))
 				lr.Body.Close()
-				break
+				if lr.StatusCode == http.StatusOK || lr.StatusCode == http.StatusFound {
+					break
+				}
 			}
 		}
 	}()
 
 	referer := base + "/htdocs/pages/base/file_upload_modal.lsp?help=/htdocs/lang/en_us/help/base/help_file_transfer.lsp&filetypes=6&protocol=6"
 	ajaxURL := base + "/htdocs/lua/ajax/file_upload_ajax.lua?protocol=6"
-	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
 
-	// Step 2: Request config staging via AJAX (try URL-encoded first, then multipart/form-data)
-	downloadURLs := stageHPE1920SConfig(client, base, ajaxURL, referer, ts)
+	// Warm up modal endpoint so Lua session initializes file transfer context on PD.01.xx firmware
+	if mr, err := client.Get(referer); err == nil {
+		_, _ = io.ReadAll(io.LimitReader(mr.Body, 8192))
+		mr.Body.Close()
+	}
+
+	// Step 2: Request config staging via AJAX (retry briefly if switch reports busy/in_progress)
+	var downloadURLs []string
+	for attempt := 0; attempt < 3; attempt++ {
+		ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
+		downloadURLs = stageHPE1920SConfig(client, base, ajaxURL, referer, ts)
+		if len(downloadURLs) > 0 {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 
 	// Fallback static endpoints for older/alternate 1920S firmware builds
 	downloadURLs = append(downloadURLs,
@@ -563,7 +591,7 @@ func tryDownloadWithHeaders(client *http.Client, targetURL, referer, host, fallb
 	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 20*1024*1024))
-	if err != nil || len(data) < 120 {
+	if err != nil || len(data) < 400 {
 		return nil, ErrNeedsWebCapture
 	}
 
@@ -653,6 +681,45 @@ func IsInvalidBackupPayload(data []byte, contentType string) bool {
 			if strings.Contains(low, marker) {
 				return true
 			}
+		}
+	}
+
+	// Reject JavaScript redirect stubs or short plain-text error pages (e.g. legacy HPE V1910/1920 1KB stubs)
+	badWebMarkers := []string{
+		"<script",
+		"window.location",
+		"top.location",
+		"document.location",
+		"session expired",
+		"session timeout",
+		"please login",
+		"access denied",
+		"file not found",
+		"404 not found",
+	}
+	for _, marker := range badWebMarkers {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+
+	// If payload is plain text (no NUL bytes) and < 1500 bytes, require at least one real switch config keyword
+	isBinary := bytes.IndexByte(sample, 0x00) >= 0
+	if !isBinary && len(data) < 1500 {
+		configKeywords := []string{
+			"interface ", "vlan ", "sysname ", "hostname ", "ip address",
+			"ip route", "snmp", "user-interface", "config-file-header",
+			"spanning-tree", "stp ", "local-user", "version ",
+		}
+		hasKeyword := false
+		for _, kw := range configKeywords {
+			if strings.Contains(low, kw) {
+				hasKeyword = true
+				break
+			}
+		}
+		if !hasKeyword {
+			return true
 		}
 	}
 
