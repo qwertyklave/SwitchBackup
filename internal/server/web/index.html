@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwitchBackup Portable</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111a2e;
+    --panel-2: #17233b;
+    --border: #253453;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --success: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --info: #38bdf8;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .wrap {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 18px 20px 28px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    margin-bottom: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 16px;
+    color: #fff;
+    letter-spacing: -0.5px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 3px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #0f2942;
+    color: #7dd3fc;
+    border: 1px solid #1e4976;
+  }
+  .badge.sec {
+    background: #0d2b1f;
+    color: #6ee7b7;
+    border-color: #165e3e;
+  }
+  .header-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .folder-pill {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    border-radius: 8px;
+    max-width: 340px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 7px 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    color: var(--text);
+    background: var(--panel-2);
+    border-color: var(--border);
+  }
+  button:hover:not(:disabled) {
+    background: #1f2f4d;
+    border-color: #3b5280;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-success { background: #16a34a; border-color: #16a34a; color: #fff; }
+  .btn-success:hover:not(:disabled) { background: #15803d; }
+  .btn-warn { background: #d97706; border-color: #d97706; color: #fff; }
+  .btn-warn:hover:not(:disabled) { background: #b45309; }
+  .btn-danger { background: #3b1720; border-color: #7f1d1d; color: #fca5a5; }
+  .btn-danger:hover:not(:disabled) { background: #5a1f2c; border-color: #dc2626; }
+  .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .add-row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr auto auto;
+    gap: 10px;
+    align-items: end;
+  }
+  .field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  input, textarea {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus, textarea:focus {
+    border-color: var(--primary);
+  }
+  .enable-toggle {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .enable-toggle a {
+    color: #60a5fa;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .enable-box {
+    margin-top: 8px;
+    max-width: 280px;
+    display: none;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .stats strong { color: var(--text); }
+  .progress-wrap {
+    flex: 1;
+    max-width: 300px;
+    height: 8px;
+    background: var(--bg);
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    display: none;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #3b82f6, #22c55e);
+    transition: width 0.25s;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 960px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    color: var(--muted);
+    background: #0d1527;
+  }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(59, 130, 246, 0.05); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill-idle { background: #1e293b; color: #cbd5e1; }
+  .pill-detecting, .pill-backing_up { background: #0c2d4d; color: #7dd3fc; }
+  .pill-needs_capture, .pill-capturing { background: #3b2606; color: #fcd34d; border: 1px solid #b45309; }
+  .pill-success { background: #0c3120; color: #86efac; }
+  .pill-error { background: #3c141d; color: #fca5a5; }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .empty {
+    text-align: center;
+    padding: 36px 16px;
+    color: var(--muted);
+  }
+  .log-panel {
+    max-height: 200px;
+    overflow-y: auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+  }
+  .log-line { margin: 2px 0; }
+  .log-time { color: #64748b; margin-right: 6px; }
+  .log-info { color: #cbd5e1; }
+  .log-success { color: #86efac; }
+  .log-warn { color: #fcd34d; }
+  .log-error { color: #fca5a5; }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    width: 100%;
+    max-width: 480px;
+    padding: 20px;
+  }
+  .modal h3 { margin: 0 0 10px; font-size: 16px; }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">SB</div>
+      <div>
+        <h1>SwitchBackup Portable</h1>
+        <div class="badges">
+          <span class="badge sec">RAM Şifreli (AES-256-GCM)</span>
+          <span class="badge sec">Sıfır İz / Kurulumsuz</span>
+          <span class="badge">Otomatik Protokol &amp; Marka Tespiti</span>
+          <span class="badge">HPE 1910/1920/1920S • Aruba Instant On 1930 • SSH</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="folder-pill" id="folderPath" title="Yedek Klasörü">İndirilenler\Switch Yedek</div>
+      <button onclick="openFolder()">Klasörü Aç</button>
+      <button class="btn-danger" onclick="shutdownApp()">Belleği Temizle ve Çık</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <form id="addForm" onsubmit="return addSwitch(event)">
+      <div class="add-row">
+        <div class="field">
+          <label>Switch IP Adresi (opsiyonel :port)</label>
+          <input id="inIp" type="text" placeholder="Örn: 192.168.1.10" required autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Kullanıcı Adı</label>
+          <input id="inUser" type="text" placeholder="Örn: admin" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>Şifre (RAM'de şifrelenir)</label>
+          <input id="inPass" type="password" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <button type="submit" class="btn-primary">+ Ekle</button>
+        <button type="button" onclick="openBulkModal()">Toplu IP Ekle</button>
+      </div>
+      <div class="enable-toggle">
+        <a onclick="toggleEnableField()">+ Enable / Privileged Şifresi (Opsiyonel)</a>
+        <span>• Eklenen şifreler hiçbir dosyaya veya kayıt defterine yazılmaz.</span>
+      </div>
+      <div class="enable-box" id="enableBox">
+        <input id="inEnable" type="password" placeholder="Enable şifresi (gerekliyse)" autocomplete="new-password">
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <div class="stats" id="statsBar">
+        <span>Toplam: <strong id="stTotal">0</strong></span>
+        <span>Başarılı: <strong id="stOk" style="color:#86efac">0</strong></span>
+        <span>Web Yakalama Bekleyen: <strong id="stCap" style="color:#fcd34d">0</strong></span>
+        <span>Hata: <strong id="stErr" style="color:#fca5a5">0</strong></span>
+      </div>
+      <div class="progress-wrap" id="progressWrap"><div class="progress-bar" id="progressBar"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-primary" id="btnInventory" onclick="generateInventory()">Doküman Çıkart</button>
+        <button class="btn-success" id="btnBackupAll" onclick="backupAll()">Tümünü Yedekle</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>IP Adresi</th>
+            <th>Kullanıcı</th>
+            <th>Şifre</th>
+            <th>Marka / Protokol</th>
+            <th>Switch Adı</th>
+            <th>Durum</th>
+            <th>Kaydedilen Dosya</th>
+            <th>İşlemler</th>
+          </tr>
+        </thead>
+        <tbody id="switchBody">
+          <tr><td colspan="8" class="empty">Henüz switch eklenmedi. Yukarıdan IP, kullanıcı adı ve şifre girerek başlayın.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">Canlı İşlem Günlüğü (Yalnızca RAM'de tutulur — şifreler asla loglanmaz)</strong>
+      <button class="btn-sm" onclick="clearLogs()">Günlüğü Temizle</button>
+    </div>
+    <div class="log-panel" id="logPanel"></div>
+  </section>
+</div>
+
+<!-- Bulk IP Modal -->
+<div class="modal-backdrop" id="bulkModal">
+  <div class="modal">
+    <h3>Toplu IP Ekle</h3>
+    <p class="muted" style="margin-top:0">Aynı kullanıcı adı ve şifreyi kullanan birden fazla switch ekleyin. Satır satır, virgülle veya aralık (<span class="mono">192.168.1.10-20</span>) yazabilirsiniz.</p>
+    <div class="field" style="margin-bottom:10px">
+      <label>IP Adresleri</label>
+      <textarea id="bulkIps" rows="5" placeholder="192.168.1.10-15&#10;192.168.1.25&#10;10.0.0.2"></textarea>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+      <div class="field">
+        <label>Kullanıcı Adı</label>
+        <input id="bulkUser" type="text" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Şifre</label>
+        <input id="bulkPass" type="password" autocomplete="new-password">
+      </div>
+    </div>
+    <div class="field">
+      <label>Enable Şifresi (Opsiyonel)</label>
+      <input id="bulkEnable" type="password" autocomplete="new-password">
+    </div>
+    <div class="modal-actions">
+      <button onclick="closeBulkModal()">İptal</button>
+      <button class="btn-primary" onclick="submitBulk()">Listeye Ekle</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Modal -->
+<div class="modal-backdrop" id="editModal">
+  <div class="modal">
+    <h3>Switch Bilgilerini Düzenle</h3>
+    <input type="hidden" id="editId">
+    <div class="field" style="margin-bottom:10px">
+      <label>IP Adresi</label>
+      <input id="editIp" type="text" autocomplete="off">
+    </div>
+    <div class="field" style="margin-bottom:10px">
+      <label>Kullanıcı Adı</label>
+      <input id="editUser" type="text" autocomplete="off">
+    </div>
+    <div class="field" style="margin-bottom:10px">
+      <label>Yeni Şifre (boş bırakırsanız mevcut şifre korunur)</label>
+      <input id="editPass" type="password" placeholder="Değiştirmek için yazın" autocomplete="new-password">
+    </div>
+    <div class="field">
+      <label>Yeni Enable Şifresi (boş bırakırsanız korunur)</label>
+      <input id="editEnable" type="password" placeholder="Değiştirmek için yazın" autocomplete="new-password">
+    </div>
+    <div class="modal-actions">
+      <button onclick="closeEditModal()">İptal</button>
+      <button class="btn-primary" onclick="saveEdit()">Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- Inventory Document Modal -->
+<div class="modal-backdrop" id="invModal">
+  <div class="modal" style="max-width:1180px;width:96vw;max-height:90vh;display:flex;flex-direction:column;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;">
+      <h3 style="margin:0">Envanter Dokümanı (Excel Tablosu)</h3>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;">
+        <input type="checkbox" id="invShowPass" checked onchange="renderInventoryTable()" style="width:auto;margin:0;">
+        Şifreleri dahil et
+      </label>
+    </div>
+    <p class="muted" style="margin:0 0 10px" id="invSubtitle">
+      Aşağıdaki tabloyu <strong>Excel İçin Kopyala</strong> butonuyla kopyalayıp doğrudan Excel'de <span class="mono">Ctrl+V</span> ile yapıştırabilirsiniz.
+    </p>
+    <div id="invContainer" style="overflow:auto;flex:1;background:#ffffff;border-radius:8px;padding:10px;border:1px solid var(--border);min-height:140px;"></div>
+    <div class="modal-actions" style="justify-content:space-between;align-items:center;flex-wrap:wrap;">
+      <span id="invCopyStatus" class="muted" style="color:#86efac;font-weight:600;"></span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="closeInvModal()">Kapat</button>
+        <button onclick="copyInventoryTSV()">Düz Metin (TSV) Kopyala</button>
+        <button class="btn-success" id="btnCopyExcel" onclick="copyInventoryExcel()">Excel İçin Kopyala</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const TOKEN = "__SESSION_TOKEN__";
+let switches = [];
+let batchBusy = false;
+let invBusy = false;
+let inventoryRows = [];
+
+function api(path, opts = {}) {
+  opts.headers = Object.assign({
+    "X-Session-Token": TOKEN,
+    "Content-Type": "application/json"
+  }, opts.headers || {});
+  return fetch(path, opts);
+}
+
+function escapeHtml(s) {
+  return String(s || "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+
+function statusLabel(st) {
+  return {
+    idle: "Bekliyor",
+    detecting: "Taranıyor...",
+    backing_up: "Yedekleniyor...",
+    needs_capture: "Web Yakalama Gerekli",
+    capturing: "Yakalayıcı Açık",
+    success: "Başarılı",
+    error: "Hata"
+  }[st] || st;
+}
+
+function render() {
+  const body = document.getElementById("switchBody");
+  let ok = 0, cap = 0, err = 0;
+  for (const s of switches) {
+    if (s.status === "success") ok++;
+    else if (s.status === "needs_capture" || s.status === "capturing") cap++;
+    else if (s.status === "error") err++;
+  }
+  document.getElementById("stTotal").textContent = switches.length;
+  document.getElementById("stOk").textContent = ok;
+  document.getElementById("stCap").textContent = cap;
+  document.getElementById("stErr").textContent = err;
+
+  const pWrap = document.getElementById("progressWrap");
+  const pBar = document.getElementById("progressBar");
+  if (batchBusy && switches.length > 0) {
+    pWrap.style.display = "block";
+    const done = ok + cap + err;
+    pBar.style.width = Math.round((done / switches.length) * 100) + "%";
+  } else if (switches.length > 0 && (ok + cap + err) === switches.length) {
+    pWrap.style.display = "block";
+    pBar.style.width = "100%";
+  } else {
+    pWrap.style.display = "none";
+  }
+
+  document.getElementById("btnBackupAll").disabled = batchBusy || switches.length === 0;
+  const btnInv = document.getElementById("btnInventory");
+  if (btnInv && !invBusy) btnInv.disabled = switches.length === 0;
+
+  if (switches.length === 0) {
+    body.innerHTML = '<tr><td colspan="8" class="empty">Henüz switch eklenmedi. Yukarıdan IP, kullanıcı adı ve şifre girerek başlayın.</td></tr>';
+    return;
+  }
+
+  body.innerHTML = switches.map(s => {
+    const vendor = s.vendorLabel ? `${escapeHtml(s.vendorLabel)}${s.protocol ? ` <span class="muted">(${escapeHtml(s.protocol.toUpperCase())})</span>` : ""}` : '<span class="muted">Otomatik</span>';
+    const passCell = s.hasPassword ? '<span class="mono muted">••••••••</span>' : '<span class="muted">—</span>';
+    const fileCell = s.savedFile ? `<span class="mono" style="color:#93c5fd" title="${escapeHtml(s.savedPath)}">${escapeHtml(s.savedFile)}</span>` : '<span class="muted">—</span>';
+    const showCapture = (s.status === "needs_capture" || s.status === "capturing" || s.webScheme);
+    const captureBtn = s.status === "capturing"
+      ? `<button class="btn-sm btn-warn" onclick="stopCapture('${s.id}')">Yakalamayı Durdur</button>`
+      : (showCapture ? `<button class="btn-sm btn-warn" onclick="startCapture('${s.id}')">Web Yakalayıcı</button>` : "");
+
+    return `<tr>
+      <td class="mono">${escapeHtml(s.ip)}</td>
+      <td>${escapeHtml(s.username || "—")}</td>
+      <td>${passCell}</td>
+      <td>${vendor}</td>
+      <td class="mono">${escapeHtml(s.switchName || "—")}</td>
+      <td>
+        <span class="pill pill-${escapeHtml(s.status)}">${statusLabel(s.status)}</span>
+        <div class="muted" style="margin-top:2px;max-width:240px">${escapeHtml(s.message)}</div>
+      </td>
+      <td>${fileCell}</td>
+      <td>
+        <div class="actions">
+          <button class="btn-sm" title="Aynı bilgileri kopyala" onclick="duplicateSwitch('${s.id}')">Çoğalt</button>
+          <button class="btn-sm" title="Düzenle" onclick="openEditModal('${s.id}')">Düzenle</button>
+          <button class="btn-sm btn-primary" onclick="backupOne('${s.id}')">Yedekle</button>
+          ${captureBtn}
+          <button class="btn-sm btn-danger" onclick="deleteSwitch('${s.id}')">Sil</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function appendLog(entry) {
+  const panel = document.getElementById("logPanel");
+  const div = document.createElement("div");
+  div.className = "log-line log-" + (entry.level || "info");
+  div.innerHTML = `<span class="log-time">[${escapeHtml(entry.time)}]</span>${escapeHtml(entry.message)}`;
+  panel.appendChild(div);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+function clearLogs() {
+  document.getElementById("logPanel").innerHTML = "";
+}
+
+function toggleEnableField() {
+  const box = document.getElementById("enableBox");
+  box.style.display = box.style.display === "block" ? "none" : "block";
+}
+
+async function addSwitch(ev) {
+  ev.preventDefault();
+  const ip = document.getElementById("inIp").value.trim();
+  const username = document.getElementById("inUser").value.trim();
+  const password = document.getElementById("inPass").value;
+  const enablePassword = document.getElementById("inEnable").value;
+  if (!ip) return false;
+
+  const res = await api("/api/switches", {
+    method: "POST",
+    body: JSON.stringify({ ip, username, password, enablePassword })
+  });
+  if (res.ok) {
+    document.getElementById("inIp").value = "";
+    document.getElementById("inIp").focus();
+  } else {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || "Ekleme hatası");
+  }
+  return false;
+}
+
+async function duplicateSwitch(id) {
+  const res = await api(`/api/switches/${id}/duplicate`, { method: "POST" });
+  if (res.ok) {
+    const dup = await res.json();
+    openEditModal(dup.id, true);
+  }
+}
+
+async function deleteSwitch(id) {
+  await api(`/api/switches/${id}`, { method: "DELETE" });
+}
+
+async function backupOne(id) {
+  await api(`/api/backup/${id}`, { method: "POST" });
+}
+
+async function backupAll() {
+  const res = await api("/api/backup/all", { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || "Toplu yedekleme başlatılamadı");
+  }
+}
+
+async function startCapture(id) {
+  const res = await api(`/api/capture/${id}/start`, { method: "POST" });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || "Web Yakalayıcı başlatılamadı");
+  }
+}
+
+async function stopCapture(id) {
+  await api(`/api/capture/${id}/stop`, { method: "POST" });
+}
+
+async function openFolder() {
+  await api("/api/open-folder", { method: "POST" });
+}
+
+async function shutdownApp() {
+  if (!confirm("RAM'deki tüm şifreler temizlenecek ve uygulama kapatılacak. Onaylıyor musunuz?")) return;
+  await api("/api/shutdown", { method: "POST" });
+  document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;color:#94a3b8;font-family:system-ui">RAM belleği temizlendi. Bu pencereyi kapatabilirsiniz.</div>';
+  window.close();
+}
+
+function openBulkModal() { document.getElementById("bulkModal").style.display = "flex"; }
+function closeBulkModal() { document.getElementById("bulkModal").style.display = "none"; }
+
+async function submitBulk() {
+  const ips = document.getElementById("bulkIps").value;
+  const username = document.getElementById("bulkUser").value.trim();
+  const password = document.getElementById("bulkPass").value;
+  const enablePassword = document.getElementById("bulkEnable").value;
+  const res = await api("/api/switches/bulk", {
+    method: "POST",
+    body: JSON.stringify({ ips, username, password, enablePassword })
+  });
+  if (res.ok) {
+    document.getElementById("bulkIps").value = "";
+    closeBulkModal();
+  } else {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || "Toplu ekleme hatası");
+  }
+}
+
+function openEditModal(id, focusIp = false) {
+  const s = switches.find(x => x.id === id);
+  if (!s) return;
+  document.getElementById("editId").value = s.id;
+  document.getElementById("editIp").value = s.ip;
+  document.getElementById("editUser").value = s.username || "";
+  document.getElementById("editPass").value = "";
+  document.getElementById("editEnable").value = "";
+  document.getElementById("editModal").style.display = "flex";
+  if (focusIp) {
+    setTimeout(() => {
+      const el = document.getElementById("editIp");
+      el.focus();
+      el.select();
+    }, 30);
+  }
+}
+function closeEditModal() { document.getElementById("editModal").style.display = "none"; }
+
+async function saveEdit() {
+  const id = document.getElementById("editId").value;
+  const payload = {
+    ip: document.getElementById("editIp").value.trim(),
+    username: document.getElementById("editUser").value.trim()
+  };
+  const pass = document.getElementById("editPass").value;
+  const en = document.getElementById("editEnable").value;
+  if (pass !== "") payload.password = pass;
+  if (en !== "") payload.enablePassword = en;
+
+  const res = await api(`/api/switches/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload)
+  });
+  if (res.ok) {
+    closeEditModal();
+  }
+}
+
+async function generateInventory() {
+  if (invBusy || switches.length === 0) return;
+  invBusy = true;
+  const btn = document.getElementById("btnInventory");
+  btn.disabled = true;
+  btn.textContent = "Toplanıyor...";
+  document.getElementById("invCopyStatus").textContent = "";
+  document.getElementById("invContainer").innerHTML = '<div style="padding:36px;text-align:center;color:#334155;font-family:Calibri,Segoe UI,sans-serif;">Switch donanım bilgileri (Model, VLAN, Seri No, MAC) toplanıyor... Lütfen bekleyin.</div>';
+  document.getElementById("invModal").style.display = "flex";
+
+  try {
+    const res = await api("/api/inventory", { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      document.getElementById("invContainer").innerHTML = `<div style="padding:24px;color:#b91c1c;">Hata: ${escapeHtml(err.error || "Envanter alınamadı")}</div>`;
+      return;
+    }
+    const data = await res.json();
+    inventoryRows = data.rows || [];
+    renderInventoryTable();
+  } catch (e) {
+    document.getElementById("invContainer").innerHTML = `<div style="padding:24px;color:#b91c1c;">Bağlantı hatası: ${escapeHtml(e.message)}</div>`;
+  } finally {
+    invBusy = false;
+    btn.textContent = "Doküman Çıkart";
+    btn.disabled = switches.length === 0;
+  }
+}
+
+function closeInvModal() {
+  document.getElementById("invModal").style.display = "none";
+  // Clear passwords from modal DOM immediately on close
+  inventoryRows = [];
+  document.getElementById("invContainer").innerHTML = "";
+}
+
+function buildExcelTableHTML() {
+  const showPass = document.getElementById("invShowPass").checked;
+  const cols = ["Model", "Hostname", "Vlan", "Mngm Vlan", "IP", "Username", "Password", "Serial Number", "MAC Address"];
+  const thStyle = "color:#000000;font-weight:bold;text-align:center;border:1px solid #000000;padding:6px 10px;white-space:nowrap;font-family:Calibri,Arial,sans-serif;font-size:11pt;";
+  const tdStyle = "color:#000000;text-align:center;border:1px solid #000000;padding:5px 10px;white-space:nowrap;font-family:Calibri,Arial,sans-serif;font-size:11pt;";
+  const titleStyle = "color:#000000;font-weight:bold;text-align:center;border:1px solid #000000;padding:7px 10px;font-family:Calibri,Arial,sans-serif;font-size:12pt;";
+
+  const bodyRows = inventoryRows.map(r => {
+    const vals = [
+      r.model || "",
+      r.hostname || "",
+      r.vlans || "",
+      r.mngmVlan || "",
+      r.ip || "",
+      r.username || "",
+      showPass ? (r.password || "") : "••••••••",
+      r.serialNumber || "",
+      r.macAddress || ""
+    ];
+    return "<tr>" + vals.map(v => `<td style="${tdStyle}">${escapeHtml(v)}</td>`).join("") + "</tr>";
+  }).join("");
+
+  return `<table id="invExportTable" style="border-collapse:collapse;width:100%;">
+    <thead>
+      <tr><th colspan="9" style="${titleStyle}">SWITCH INFO</th></tr>
+      <tr>${cols.map(c => `<th style="${thStyle}">${c}</th>`).join("")}</tr>
+    </thead>
+    <tbody>${bodyRows}</tbody>
+  </table>`;
+}
+
+function buildInventoryTSV() {
+  const showPass = document.getElementById("invShowPass").checked;
+  const header = ["Model", "Hostname", "Vlan", "Mngm Vlan", "IP", "Username", "Password", "Serial Number", "MAC Address"].join("\t");
+  const lines = inventoryRows.map(r => [
+    r.model || "",
+    r.hostname || "",
+    r.vlans || "",
+    r.mngmVlan || "",
+    r.ip || "",
+    r.username || "",
+    showPass ? (r.password || "") : "••••••••",
+    r.serialNumber || "",
+    r.macAddress || ""
+  ].map(v => String(v).replace(/[\t\r\n]+/g, " ")).join("\t"));
+  return header + "\r\n" + lines.join("\r\n");
+}
+
+function renderInventoryTable() {
+  if (!inventoryRows || inventoryRows.length === 0) return;
+  document.getElementById("invContainer").innerHTML = buildExcelTableHTML();
+}
+
+async function copyInventoryExcel() {
+  const html = buildExcelTableHTML();
+  const tsv = buildInventoryTSV();
+  const statusEl = document.getElementById("invCopyStatus");
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      const item = new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([tsv], { type: "text/plain" })
+      });
+      await navigator.clipboard.write([item]);
+      statusEl.textContent = "Kopyalandı! Excel'de Ctrl+V ile yapıştırabilirsiniz.";
+      return;
+    }
+  } catch (_) {}
+  // Fallback: select rendered table DOM and execCommand('copy')
+  try {
+    const tbl = document.getElementById("invExportTable");
+    const range = document.createRange();
+    range.selectNode(tbl);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand("copy");
+    sel.removeAllRanges();
+    statusEl.textContent = "Kopyalandı! Excel'de Ctrl+V ile yapıştırabilirsiniz.";
+  } catch (e) {
+    statusEl.textContent = "Kopyalama başarısız — tabloyu fare ile seçip Ctrl+C yapabilirsiniz.";
+  }
+}
+
+async function copyInventoryTSV() {
+  const tsv = buildInventoryTSV();
+  const statusEl = document.getElementById("invCopyStatus");
+  try {
+    await navigator.clipboard.writeText(tsv);
+    statusEl.textContent = "Düz metin (TSV) kopyalandı! Excel'e yapıştırabilirsiniz.";
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = tsv;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    statusEl.textContent = "Düz metin (TSV) kopyalandı! Excel'e yapıştırabilirsiniz.";
+  }
+}
+
+function connectSSE() {
+  const es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === "init") {
+      switches = ev.data.switches || [];
+      if (ev.data.backupDir) {
+        document.getElementById("folderPath").textContent = ev.data.backupDir;
+        document.getElementById("folderPath").title = ev.data.backupDir;
+      }
+      document.getElementById("logPanel").innerHTML = "";
+      (ev.data.logs || []).forEach(appendLog);
+      render();
+    } else if (ev.type === "switch_added") {
+      switches.push(ev.data);
+      render();
+    } else if (ev.type === "switch_added_after") {
+      const idx = switches.findIndex(x => x.id === ev.data.afterId);
+      if (idx >= 0) switches.splice(idx + 1, 0, ev.data.item);
+      else switches.push(ev.data.item);
+      render();
+    } else if (ev.type === "switch_updated") {
+      const idx = switches.findIndex(x => x.id === ev.data.id);
+      if (idx >= 0) switches[idx] = ev.data;
+      render();
+    } else if (ev.type === "switch_deleted") {
+      switches = switches.filter(x => x.id !== ev.data.id);
+      render();
+    } else if (ev.type === "batch_state") {
+      batchBusy = !!ev.data.busy;
+      render();
+    } else if (ev.type === "log") {
+      appendLog(ev.data);
+    }
+  };
+  es.onerror = () => {
+    // Reconnection handled automatically by EventSource
+  };
+}
+
+let closingSent = false;
+function notifyClosing() {
+  if (closingSent) return;
+  closingSent = true;
+  try {
+    navigator.sendBeacon(`/api/closing?token=${encodeURIComponent(TOKEN)}`);
+  } catch (_) {}
+}
+window.addEventListener("pagehide", notifyClosing);
+window.addEventListener("beforeunload", notifyClosing);
+
+connectSSE();
+</script>
+</body>
+</html>

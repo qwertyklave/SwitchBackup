@@ -1,0 +1,20 @@
+# Compiled binaries & build artifacts
+*.exe
+*.test
+*.out
+.gotmp/
+
+# Never accidentally commit switch backups or logs
+*.cfg
+*.conf
+*.rsc
+*.bak
+*.backup
+*.log
+Switch Yedek/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
