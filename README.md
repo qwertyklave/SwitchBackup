@@ -1,6 +1,6 @@
 # SwitchBackup Portable
 
-Kurulum gerektirmeyen, tek `.exe` dosyası olarak çalışan, sıfır iz bırakan (zero-footprint) Windows ağ anahtarı (switch) yedekleme ve envanter dokümantasyon aracı.
+Kurulum gerektirmeyen, tek `.exe` dosyası olarak çalışan ve sıfır iz bırakan (zero-footprint), Windows için geliştirilmiş switch yedekleme ve envanter dokümantasyon aracı.
 
 ## Özellikler
 
